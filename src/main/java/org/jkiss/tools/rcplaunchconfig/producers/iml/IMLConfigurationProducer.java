@@ -66,7 +66,8 @@ public class IMLConfigurationProducer implements IImportListener {
             "JavaSE-11", "JDK_11",
             "JavaSE-17", "JDK_17",
             "JavaSE-21", "JDK_21",
-            "JavaSE-24", "JDK_24"
+            "JavaSE-24", "JDK_24",
+            "JavaSE-25", "JDK_25"
     );
     private final Map<Pair<String, VersionRange>, Set<Pair<BundleInfo, Version>>> bundlePackageImports = new ConcurrentHashMap<>();
 
@@ -496,9 +497,12 @@ public class IMLConfigurationProducer implements IImportListener {
         if (isMaven) {
             StringBuilder moduleImports = new StringBuilder();
             appendMavenDependencies(presentModule, moduleImports);
+            String languageLevel = MavenPomProcessor.getJavaLanguageLevel(presentModule);
             return new StringBuilder().append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
                 .append("<module type=\"JAVA_MODULE\" version=\"4\">\n")
-                .append("  <component name=\"NewModuleRootManager\" inherit-compiler-output=\"false\" LANGUAGE_LEVEL=\"JDK_17\">\n")
+                .append("  <component name=\"NewModuleRootManager\" inherit-compiler-output=\"false\"")
+                .append(languageLevel == null ? "" : " LANGUAGE_LEVEL=\"" + languageLevel + "\"")
+                .append(">\n")
                 .append("  <exclude-output/>\n")
                 .append("  <output url=\"")
                 .append(getFormattedRelativePath(presentModule.resolve("target/classes"), false, false))
@@ -882,11 +886,66 @@ public class IMLConfigurationProducer implements IImportListener {
         builder.append("  <orderEntry type=\"inheritedJdk\" />").append("\n");
         builder.append("  <orderEntry type=\"sourceFolder\" forTests=\"false\" />").append("\n");
         LinkedHashSet<Pair<String, Version>> resolvedBundles = new LinkedHashSet<>();
+        appendBundleDependencies(bundleInfo, builder, result, resolvedBundles);
+        Collection<Path> mavenModules = PathsManager.INSTANCE.getMavenModules();
+        if (mavenModules != null && mavenModules.contains(bundleInfo.getPath())) {
+            // Explicitly configured hybrid modules need their compile-time Maven dependencies
+            // even when they have already been discovered as OSGi bundles.
+            List<MavenDependency> dependencies = MavenPomProcessor.processDependencies(bundleInfo.getPath()).stream()
+                .filter(dependency -> {
+                    Path module = MavenLocalArtifactRegistry.INSTANCE.getProvidedDependencyPath(dependency);
+                    return module == null || resolvedBundles.stream()
+                        .noneMatch(bundle -> bundle.getFirst().equals(module.getFileName().toString()));
+                })
+                .toList();
+            appendMavenDependencyEntries(dependencies, builder);
+        } else if (bundleInfo.getPath() != null && bundleInfo.getPath().resolve(TEST_FOLDER).toFile().exists()
+            && !appendMavenTestDependencies(bundleInfo.getPath(), builder)
+        ) {
+            Set<String> testLibraries = PathsManager.INSTANCE.getTestLibraries();
+            if (testLibraries != null) {
+                for (String testLibrary : testLibraries) {
+                    addModuleLibrary(new Pair<>(testLibrary, null), builder, result, resolvedBundles, false, true);
+                }
+            }
+        }
+        for (String requireFragment : bundleInfo.getRequireFragments()) {
+            builder.append("  <orderEntry type = \"module\" module-name=\"").append(requireFragment)
+                .append("\"/>").append("\n");
+        }
+        if (!bundleInfo.getClasspathLibs().isEmpty()) {
+            addLibraryEntry(bundleInfo, builder, true, false, false);
+            for (String classpathLib : bundleInfo.getClasspathLibs()) {
+                appendClasspathLib(builder, bundleInfo, classpathLib, false);
+            }
+            endLibraryEntry(builder, result, Set.of());
+        }
+        builder.append(" </component>").append("\n");
+        builder.append("</module>");
+        return builder.toString();
+    }
+
+    private void appendBundleDependencies(
+        @NotNull BundleInfo bundleInfo,
+        @NotNull StringBuilder builder,
+        @NotNull Result result,
+        @NotNull Set<Pair<String, Version>> resolvedBundles
+    ) throws IOException {
         for (Pair<String, VersionRange> requireBundle : bundleInfo.getRequireBundles()) {
             appendBundleInfo(bundleInfo, requireBundle, builder, result, resolvedBundles);
         }
         if (bundleInfo.getFragmentHost() != null) {
             appendBundleInfo(bundleInfo, bundleInfo.getFragmentHost(), builder, result, resolvedBundles);
+            Set<BundleInfo> hosts = result.getBundlesByName(bundleInfo.getFragmentHost().getFirst());
+            if (hosts != null) {
+                BundleInfo host = getLatestBundle(hosts.stream()
+                    .filter(it -> VersionRange.isVersionsCompatible(
+                        bundleInfo.getFragmentHost().getSecond(), new Version(it.getBundleVersion())
+                    ))
+                    .toList()).orElseThrow();
+                // Fragments share their host's class space, including non-reexported dependencies.
+                appendBundleDependencies(host, builder, result, resolvedBundles);
+            }
         }
         for (Pair<String, VersionRange> importPackage : bundleInfo.getImportPackages()) {
             if (bundlePackageImports.get(importPackage) != null) {
@@ -942,42 +1001,6 @@ public class IMLConfigurationProducer implements IImportListener {
                 }
             }
         }
-        Collection<Path> mavenModules = PathsManager.INSTANCE.getMavenModules();
-        if (mavenModules != null && mavenModules.contains(bundleInfo.getPath())) {
-            // Explicitly configured hybrid modules need their compile-time Maven dependencies
-            // even when they have already been discovered as OSGi bundles.
-            List<MavenDependency> dependencies = MavenPomProcessor.processDependencies(bundleInfo.getPath()).stream()
-                .filter(dependency -> {
-                    Path module = MavenLocalArtifactRegistry.INSTANCE.getProvidedDependencyPath(dependency);
-                    return module == null || resolvedBundles.stream()
-                        .noneMatch(bundle -> bundle.getFirst().equals(module.getFileName().toString()));
-                })
-                .toList();
-            appendMavenDependencyEntries(dependencies, builder);
-        } else if (bundleInfo.getPath() != null && bundleInfo.getPath().resolve(TEST_FOLDER).toFile().exists()
-            && !appendMavenTestDependencies(bundleInfo.getPath(), builder)
-        ) {
-            Set<String> testLibraries = PathsManager.INSTANCE.getTestLibraries();
-            if (testLibraries != null) {
-                for (String testLibrary : testLibraries) {
-                    addModuleLibrary(new Pair<>(testLibrary, null), builder, result, resolvedBundles, false, true);
-                }
-            }
-        }
-        for (String requireFragment : bundleInfo.getRequireFragments()) {
-            builder.append("  <orderEntry type = \"module\" module-name=\"").append(requireFragment)
-                .append("\"/>").append("\n");
-        }
-        if (!bundleInfo.getClasspathLibs().isEmpty()) {
-            addLibraryEntry(bundleInfo, builder, true, false, false);
-            for (String classpathLib : bundleInfo.getClasspathLibs()) {
-                appendClasspathLib(builder, bundleInfo, classpathLib, false);
-            }
-            endLibraryEntry(builder, result, Set.of());
-        }
-        builder.append(" </component>").append("\n");
-        builder.append("</module>");
-        return builder.toString();
     }
 
     private void appendMavenDependencies(@NotNull Path path, @NotNull StringBuilder builder) throws IOException {
