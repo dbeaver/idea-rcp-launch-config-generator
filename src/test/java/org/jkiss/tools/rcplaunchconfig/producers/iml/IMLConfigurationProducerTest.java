@@ -215,7 +215,8 @@ class IMLConfigurationProducerTest {
             Require-Bundle: com.dbeaver.test.host
 
             """);
-        initPaths(host);
+        Files.createDirectories(fragment.resolve("src/test/java"));
+        initPaths(host, transitive.getFileName().toString());
 
         Result result = new Result();
         IMLConfigurationProducer producer = new IMLConfigurationProducer();
@@ -239,12 +240,13 @@ class IMLConfigurationProducerTest {
             count(//orderEntry[@type='module' and @module-name='com.dbeaver.test.transitive'
                 and @scope='PROVIDED' and not(@exported)])
             """));
+        assertEquals("0", evaluate(fragmentIml, "count(//orderEntry[@scope='TEST'])"));
         assertEquals("1", evaluate(readIml(consumer), "count(//orderEntry[@type='module'])"));
         assertModuleDependency(consumer, host);
         assertEquals("0", evaluate(readIml(host), "count(//orderEntry[@exported])"));
     }
 
-    private void initPaths(Path service) throws IOException {
+    private void initPaths(@NotNull Path service, @NotNull String... testLibraries) throws IOException {
         Properties settings = new Properties();
         settings.setProperty("workspaceName", "test-workspace");
         settings.setProperty("bundlesPaths", "repository/bundles");
@@ -252,6 +254,9 @@ class IMLConfigurationProducerTest {
         settings.setProperty("productsPaths", "repository/test.product");
         settings.setProperty("testBundlePaths", "repository/tests");
         settings.setProperty("mavenModules", tempDir.relativize(service).toString());
+        if (testLibraries.length > 0) {
+            settings.setProperty("testLibraries", String.join(";", testLibraries));
+        }
         PathsManager.INSTANCE.init(settings, tempDir, tempDir.resolve("workspace/eclipse"));
     }
 

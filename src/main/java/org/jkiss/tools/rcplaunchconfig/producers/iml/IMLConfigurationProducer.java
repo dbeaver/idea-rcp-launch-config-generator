@@ -888,6 +888,7 @@ public class IMLConfigurationProducer implements IImportListener {
         LinkedHashSet<Pair<String, Version>> resolvedBundles = new LinkedHashSet<>();
         appendBundleDependencies(bundleInfo, builder, result, resolvedBundles);
         Collection<Path> mavenModules = PathsManager.INSTANCE.getMavenModules();
+        boolean useFallbackTestLibraries = false;
         if (mavenModules != null && mavenModules.contains(bundleInfo.getPath())) {
             // Explicitly configured hybrid modules need their compile-time Maven dependencies
             // even when they have already been discovered as OSGi bundles.
@@ -899,15 +900,8 @@ public class IMLConfigurationProducer implements IImportListener {
                 })
                 .toList();
             appendMavenDependencyEntries(dependencies, builder);
-        } else if (bundleInfo.getPath() != null && bundleInfo.getPath().resolve(TEST_FOLDER).toFile().exists()
-            && !appendMavenTestDependencies(bundleInfo.getPath(), builder)
-        ) {
-            Set<String> testLibraries = PathsManager.INSTANCE.getTestLibraries();
-            if (testLibraries != null) {
-                for (String testLibrary : testLibraries) {
-                    addModuleLibrary(new Pair<>(testLibrary, null), builder, result, resolvedBundles, false, MavenDependency.SCOPE_TEST);
-                }
-            }
+        } else if (bundleInfo.getPath().resolve(TEST_FOLDER).toFile().exists()) {
+            useFallbackTestLibraries = !appendMavenTestDependencies(bundleInfo.getPath(), builder);
         }
         for (String requireFragment : bundleInfo.getRequireFragments()) {
             builder.append("  <orderEntry type = \"module\" module-name=\"").append(requireFragment)
@@ -923,6 +917,14 @@ public class IMLConfigurationProducer implements IImportListener {
         Pair<String, VersionRange> fragmentHost = bundleInfo.getFragmentHost();
         if (fragmentHost != null) {
             appendFragmentCompileDependencies(bundleInfo, fragmentHost, builder, result, resolvedBundles);
+        }
+        Set<String> testLibraries = PathsManager.INSTANCE.getTestLibraries();
+        if (useFallbackTestLibraries && testLibraries != null) {
+            for (String testLibrary : testLibraries) {
+                if (resolvedBundles.stream().noneMatch(bundle -> bundle.getFirst().equals(testLibrary))) {
+                    addModuleLibrary(new Pair<>(testLibrary, null), builder, result, resolvedBundles, false, MavenDependency.SCOPE_TEST);
+                }
+            }
         }
         builder.append(" </component>").append("\n");
         builder.append("</module>");
