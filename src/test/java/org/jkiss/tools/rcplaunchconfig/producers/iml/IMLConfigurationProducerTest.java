@@ -182,6 +182,7 @@ class IMLConfigurationProducerTest {
         Path required = createModule("bundles", "com.dbeaver.test.required", true);
         Path imported = createModule("bundles", "com.dbeaver.test.imported", true);
         Path shared = createModule("bundles", "com.dbeaver.test.shared.dependency", true);
+        Path transitive = createModule("bundles", "com.dbeaver.test.transitive", true);
         Path fragment = createModule("tests", "com.dbeaver.test.fragment", true);
         Path consumer = createModule("bundles", "com.dbeaver.test.host.consumer", true);
         Files.writeString(host.resolve("META-INF/MANIFEST.MF"), """
@@ -190,6 +191,13 @@ class IMLConfigurationProducerTest {
             Bundle-Version: 1.0.0
             Require-Bundle: com.dbeaver.test.required,com.dbeaver.test.shared.dependency
             Import-Package: com.dbeaver.test.imported.model
+
+            """);
+        Files.writeString(shared.resolve("META-INF/MANIFEST.MF"), """
+            Manifest-Version: 1.0
+            Bundle-SymbolicName: com.dbeaver.test.shared.dependency
+            Bundle-Version: 1.0.0
+            Require-Bundle: com.dbeaver.test.transitive
 
             """);
         Files.writeString(fragment.resolve("META-INF/MANIFEST.MF"), """
@@ -207,11 +215,12 @@ class IMLConfigurationProducerTest {
             Require-Bundle: com.dbeaver.test.host
 
             """);
-        initPaths(host);
+        Files.createDirectories(fragment.resolve("src/test/java"));
+        initPaths(host, transitive.getFileName().toString());
 
         Result result = new Result();
         IMLConfigurationProducer producer = new IMLConfigurationProducer();
-        for (Path module : List.of(host, required, imported, shared, fragment, consumer)) {
+        for (Path module : List.of(host, required, imported, shared, transitive, fragment, consumer)) {
             try (var input = Files.newInputStream(module.resolve("META-INF/MANIFEST.MF"))) {
                 BundleInfo bundle = ManifestParser.parseManifest(module, null, new Manifest(input));
                 result.addBundle(bundle);
@@ -225,13 +234,19 @@ class IMLConfigurationProducerTest {
         for (Path dependency : List.of(host, required, imported, shared)) {
             assertModuleDependency(fragment, dependency);
         }
-        assertEquals("4", evaluate(readIml(fragment), "count(//orderEntry[@type='module'])"));
+        Document fragmentIml = readIml(fragment);
+        assertEquals("5", evaluate(fragmentIml, "count(//orderEntry[@type='module'])"));
+        assertEquals("1", evaluate(fragmentIml, """
+            count(//orderEntry[@type='module' and @module-name='com.dbeaver.test.transitive'
+                and @scope='PROVIDED' and not(@exported)])
+            """));
+        assertEquals("0", evaluate(fragmentIml, "count(//orderEntry[@scope='TEST'])"));
         assertEquals("1", evaluate(readIml(consumer), "count(//orderEntry[@type='module'])"));
         assertModuleDependency(consumer, host);
         assertEquals("0", evaluate(readIml(host), "count(//orderEntry[@exported])"));
     }
 
-    private void initPaths(Path service) throws IOException {
+    private void initPaths(@NotNull Path service, @NotNull String... testLibraries) throws IOException {
         Properties settings = new Properties();
         settings.setProperty("workspaceName", "test-workspace");
         settings.setProperty("bundlesPaths", "repository/bundles");
@@ -239,6 +254,9 @@ class IMLConfigurationProducerTest {
         settings.setProperty("productsPaths", "repository/test.product");
         settings.setProperty("testBundlePaths", "repository/tests");
         settings.setProperty("mavenModules", tempDir.relativize(service).toString());
+        if (testLibraries.length > 0) {
+            settings.setProperty("testLibraries", String.join(";", testLibraries));
+        }
         PathsManager.INSTANCE.init(settings, tempDir, tempDir.resolve("workspace/eclipse"));
     }
 
