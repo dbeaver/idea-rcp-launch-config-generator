@@ -246,8 +246,45 @@ class IMLConfigurationProducerTest {
         assertEquals("0", evaluate(readIml(host), "count(//orderEntry[@exported])"));
     }
 
-    private void initPaths(@NotNull Path service, @NotNull String... testLibraries) throws IOException {
+    @Test
+    void copiesRelocatedIdeaTemplatesIntoGeneratedIdeaDirectory() throws Exception {
+        Path service = createModule("services", "com.dbeaver.test.templates", false);
+        Path templates = tempDir.resolve("repository/tools/ide/idea");
+        Files.createDirectories(templates.resolve("copyright"));
+        Files.writeString(templates.resolve("copyright/DBeaver.xml"), "<component/>");
+        Files.writeString(templates.resolve("encodings.xml"), "<project/>");
+        Path legacyTemplates = tempDir.resolve("repository/.idea");
+        Files.createDirectories(legacyTemplates);
+        Files.writeString(legacyTemplates.resolve("misc.xml"), "<project/>");
+        Files.writeString(tempDir.resolve("repository/.gitignore"), "target/\n");
+
         Properties settings = new Properties();
+        settings.setProperty("ideaConfigurationFilesPaths",
+            "repository/tools/ide/idea;repository/.idea;repository/.gitignore");
+        initPaths(service, settings);
+        Path workspace = PathsManager.INSTANCE.getImlModulesPath();
+        Files.createDirectories(workspace.resolve(".idea"));
+        Files.writeString(workspace.resolve(".idea/encodings.xml"), "old encoding");
+
+        new IMLConfigurationProducer().generateImplConfiguration();
+
+        assertEquals("<component/>", Files.readString(workspace.resolve(".idea/copyright/DBeaver.xml")));
+        assertEquals("<project/>", Files.readString(workspace.resolve(".idea/encodings.xml")));
+        assertEquals("<project/>", Files.readString(workspace.resolve(".idea/misc.xml")));
+        assertEquals("target/\n", Files.readString(workspace.resolve(".gitignore")));
+        assertTrue(Files.isRegularFile(workspace.resolve(".idea/modules.xml")));
+        assertFalse(Files.exists(workspace.resolve("idea")));
+    }
+
+    private void initPaths(@NotNull Path service, @NotNull String... testLibraries) throws IOException {
+        initPaths(service, new Properties(), testLibraries);
+    }
+
+    private void initPaths(
+        @NotNull Path service,
+        @NotNull Properties settings,
+        @NotNull String... testLibraries
+    ) throws IOException {
         settings.setProperty("workspaceName", "test-workspace");
         settings.setProperty("bundlesPaths", "repository/bundles");
         settings.setProperty("featuresPaths", "repository/features");

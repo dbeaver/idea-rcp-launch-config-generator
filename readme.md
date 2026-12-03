@@ -64,7 +64,7 @@ testLibraries=\
 productsPaths=\
   dbeaver/product/community/DBeaver.product;
 ideaConfigurationFilesPaths=\
-  dbeaver/.ide/.idea
+  dbeaver/tools/ide/idea
 testBundlePaths=\
   dbeaver/test;
 optionalFeatureRepositories=\
@@ -79,7 +79,7 @@ optionalFeatureRepositories=\
 | repositories                | List of repositories used to download third-party bundles from                                                            |
 | testBundlePaths             | Unit tests bundles(optional)                                                                                              |
 | testLibraries               | Libraries used for bundles unit tests(optional)                                                                           |
-| ideaConfigurationFilesPaths | Files of IDEA configuration to be copied(optional)                                                                        |
+| ideaConfigurationFilesPaths | Files of IDEA configuration to be copied(optional). A directory named `idea` is copied into the workspace's `.idea` folder. |
 | additionalModuleRoots       | Additional root IDEA modules can be generated if required(optional)                                                       |
 | optionalFeatureRepositories | Repositories containing information about optional features which are not included in product launch by default(optional) |
 | excludeOutputs              | Additional folders to exclude from root module indexing                                                                   |

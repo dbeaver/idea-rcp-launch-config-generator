@@ -31,7 +31,7 @@ if exist "%GENERATOR_DIR%..\checkstyle-nullability-annotations\pom.xml" (
 )
 
 echo Build and run workspace generator
-call "%GENERATOR_DIR%..\dbeaver-common\mvnw.cmd" -f "%GENERATOR_DIR%aggregate\pom.xml" -pl "%MAVEN_PROJECTS%" -am verify -Pgenerate-workspace -DskipTests=true %MAVEN_ARGS% -Dexec.args="-eclipse.version ${eclipse-version} -updateWorkspace -config %WORKING_DIR%osgi-app.properties -projectsFolder %WORKING_DIR%..\ -eclipse %WORKING_DIR%..\.workspace\dependencies -output %WORKING_DIR%..\.workspace\products"
+call "%GENERATOR_DIR%..\dbeaver-common\mvnw.cmd" -f "%GENERATOR_DIR%aggregate\pom.xml" -pl "%MAVEN_PROJECTS%" -am verify -Pgenerate-workspace -DskipTests=true %MAVEN_ARGS% -Dexec.args="-eclipse.version ${eclipse-version} -updateWorkspace -config %WORKING_DIR%osgi-app.properties -projectsFolder %GENERATOR_DIR%..\ -eclipse %GENERATOR_DIR%..\.workspace\dependencies -output %GENERATOR_DIR%..\.workspace\products"
 set "EXIT_CODE=%ERRORLEVEL%"
 
 :end
