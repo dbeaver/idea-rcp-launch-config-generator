@@ -241,9 +241,27 @@ public class IMLConfigurationProducer implements IImportListener {
                 }
                 Path file = newLocationRoot.resolve(oldLocationRoot.relativize(oldLocation));
                 if (ideaConfigurationFile.toFile().isDirectory()) {
-                    FileUtils.copyFolder(ideaConfigurationFile, PathsManager.INSTANCE.getImlModulesPath(), true);
+                    if ("idea".equals(ideaConfigurationFile.getFileName().toString())) {
+                        copyIdeaTemplates(ideaConfigurationFile);
+                    } else {
+                        FileUtils.copyFolder(ideaConfigurationFile, PathsManager.INSTANCE.getImlModulesPath(), true);
+                    }
                 } else {
                     Files.copy(ideaConfigurationFile, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+    }
+
+    private void copyIdeaTemplates(@NotNull Path templates) throws IOException {
+        // Keep shared templates outside .idea while retaining IDEA's required workspace layout.
+        try (Stream<Path> paths = Files.walk(templates)) {
+            for (Path source : paths.toList()) {
+                Path destination = getIdeaConfigsPath().resolve(templates.relativize(source));
+                if (Files.isDirectory(source)) {
+                    Files.createDirectories(destination);
+                } else {
+                    Files.copy(source, destination, StandardCopyOption.REPLACE_EXISTING);
                 }
             }
         }
