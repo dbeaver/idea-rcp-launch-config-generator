@@ -554,8 +554,16 @@ public class IMLConfigurationProducer implements IImportListener {
     /**
      * Add imported by package bundle to the list
      */
+    @Override
     public void notifyAboutDependency(@NotNull Pair<String, VersionRange> packageName, @NotNull Pair<BundleInfo, Version> bundleInfo) {
-        bundlePackageImports.computeIfAbsent(packageName, it -> new LinkedHashSet<>()).add(bundleInfo);
+        // Products register providers in parallel; IML generation reads these sets after discovery finishes.
+        bundlePackageImports.compute(packageName, (key, providers) -> {
+            if (providers == null) {
+                providers = new LinkedHashSet<>();
+            }
+            providers.add(bundleInfo);
+            return providers;
+        });
     }
 
     private void createConfigFile(@NotNull Path configPath, @NotNull String libraryConfig) throws IOException {

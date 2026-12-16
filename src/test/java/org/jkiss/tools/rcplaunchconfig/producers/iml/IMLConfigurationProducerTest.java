@@ -20,6 +20,8 @@ import com.dbeaver.osgi.dependency.processing.BundleInfo;
 import com.dbeaver.osgi.dependency.processing.PathsManager;
 import com.dbeaver.osgi.dependency.processing.Result;
 import com.dbeaver.osgi.dependency.processing.resolvers.ManifestParser;
+import com.dbeaver.osgi.dependency.processing.util.Version;
+import com.dbeaver.osgi.dependency.processing.util.VersionRange;
 import org.jkiss.code.NotNull;
 import org.jkiss.tools.rcplaunchconfig.maven.model.MavenDependency;
 import org.jkiss.tools.rcplaunchconfig.maven.registry.MavenLocalArtifactRegistry;
@@ -31,8 +33,10 @@ import org.w3c.dom.Document;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.ForkJoinPool;
 import java.util.jar.Manifest;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPathFactory;
@@ -244,6 +248,50 @@ class IMLConfigurationProducerTest {
         assertEquals("1", evaluate(readIml(consumer), "count(//orderEntry[@type='module'])"));
         assertModuleDependency(consumer, host);
         assertEquals("0", evaluate(readIml(host), "count(//orderEntry[@exported])"));
+    }
+
+    @Test
+    void preservesPackageProvidersRegisteredByParallelProducts() throws Exception {
+        Path consumer = createModule("bundles", "com.dbeaver.test.package.consumer", true);
+        Path manifestPath = consumer.resolve("META-INF/MANIFEST.MF");
+        Files.writeString(manifestPath, """
+            Manifest-Version: 1.0
+            Bundle-SymbolicName: com.dbeaver.test.package.consumer
+            Bundle-Version: 1.0.0
+            Import-Package: org.example.shared
+
+            """);
+        initPaths(consumer);
+
+        Result result = new Result();
+        BundleInfo importer;
+        try (var input = Files.newInputStream(manifestPath)) {
+            importer = ManifestParser.parseManifest(consumer, null, new Manifest(input));
+            result.addBundle(importer);
+        }
+        Pair<String, VersionRange> packageImport = importer.getImportPackages().iterator().next();
+        List<Pair<BundleInfo, Version>> providers = new ArrayList<>();
+        for (int i = 0; i < 512; i++) {
+            String bundleName = "org.example.provider" + i;
+            Manifest manifest = new Manifest();
+            manifest.getMainAttributes().putValue("Bundle-SymbolicName", bundleName);
+            manifest.getMainAttributes().putValue("Bundle-Version", "1.0.0");
+            manifest.getMainAttributes().putValue("Export-Package", "org.example.shared");
+            BundleInfo provider = ManifestParser.parseManifest(tempDir.resolve(bundleName + ".jar"), null, manifest);
+            result.addBundle(provider);
+            providers.add(new Pair<>(provider, null));
+        }
+
+        IMLConfigurationProducer producer = new IMLConfigurationProducer();
+        try (ForkJoinPool pool = new ForkJoinPool(8)) {
+            pool.submit(() -> providers.parallelStream().forEach(provider ->
+                producer.notifyAboutDependency(packageImport, provider)
+            )).join();
+        }
+        producer.generateIMLFiles(result, null);
+
+        assertEquals(Integer.toString(providers.size()), evaluate(readIml(consumer),
+            "count(//orderEntry[@type='module-library']/library/CLASSES/root)"));
     }
 
     @Test
