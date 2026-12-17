@@ -31,6 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Document;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -131,6 +132,41 @@ class IMLConfigurationProducerTest {
         assertEquals("false", evaluate(readIml(api), "string(//component/@inherit-compiler-output)"));
         assertEquals("1", evaluate(readIml(api), "count(//output[contains(@url, '/target/classes')])"));
         assertEquals("1", evaluate(readIml(api), "count(//output-test[contains(@url, '/target/test-classes')])"));
+    }
+
+    @Test
+    void listsSharedAndProductSpecificModulesOnceAfterParallelGeneration() throws Exception {
+        Path service = createModule("services", "com.dbeaver.test.parallel", false);
+        initPaths(service);
+        Path features = tempDir.resolve("repository/features");
+        Path shared = features.resolve("com.dbeaver.test.feature.shared");
+        List<Path> uniqueFeatures = new ArrayList<>();
+        List<Result> products = new ArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            Path unique = features.resolve("com.dbeaver.test.feature." + i);
+            uniqueFeatures.add(unique);
+            Result result = new Result();
+            result.addResolvedFeature(shared.getFileName().toString(), shared.resolve("feature.xml").toFile());
+            result.addResolvedFeature(unique.getFileName().toString(), unique.resolve("feature.xml").toFile());
+            products.add(result);
+        }
+
+        IMLConfigurationProducer producer = new IMLConfigurationProducer();
+        try (ForkJoinPool pool = new ForkJoinPool(4)) {
+            pool.submit(() -> products.parallelStream().forEach(product -> {
+                try {
+                    producer.generateIMLFiles(product, null);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            })).join();
+        }
+        producer.generateImplConfiguration();
+
+        assertModuleListedOnce(shared);
+        for (Path unique : uniqueFeatures) {
+            assertModuleListedOnce(unique);
+        }
     }
 
     @Test
@@ -339,6 +375,7 @@ class IMLConfigurationProducerTest {
         settings.setProperty("productsPaths", "repository/test.product");
         settings.setProperty("testBundlePaths", "repository/tests");
         settings.setProperty("mavenModules", tempDir.relativize(service).toString());
+        settings.putIfAbsent("ideaConfigurationFilesPaths", "repository/.idea");
         if (testLibraries.length > 0) {
             settings.setProperty("testLibraries", String.join(";", testLibraries));
         }

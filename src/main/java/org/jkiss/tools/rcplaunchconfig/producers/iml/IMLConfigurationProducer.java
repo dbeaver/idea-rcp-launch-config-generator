@@ -77,7 +77,7 @@ public class IMLConfigurationProducer implements IImportListener {
     private final Map<Path, List<MavenDependency>> bundleMavenDependencies = new ConcurrentHashMap<>();
     private boolean mavenArtifactsCollected;
     private final Set<Path> rootModules = new LinkedHashSet<>();
-    private final Set<ModuleInfo> modules = new LinkedHashSet<>();
+    private final Set<ModuleInfo> modules = Collections.synchronizedSet(new LinkedHashSet<>());
 
     private final Set<Path> createdModules = new LinkedHashSet<>();
     private final Map<Path, LongAdder> configReads = new ConcurrentHashMap<>();
@@ -85,7 +85,7 @@ public class IMLConfigurationProducer implements IImportListener {
 
     private final Lock lock = new ReentrantLock();
 
-    private final Map<Path, Result> products = new LinkedHashMap<>();
+    private final Map<Path, Result> products = Collections.synchronizedMap(new LinkedHashMap<>());
 
     /**
      * Generates IML configuration from the result
@@ -196,7 +196,7 @@ public class IMLConfigurationProducer implements IImportListener {
      * @throws IOException issue during configuration creation/transfer
      */
     public void generateImplConfiguration() throws IOException {
-        // Wait until all products have contributed their OSGi modules to avoid duplicate module entries.
+        // Finalize the workspace only after all parallel product generation has completed.
         rootModules.addAll(generateRootModules());
         rootModules.addAll(generateMavenModules());
         String modulesConfig = generateModulesConfig();
@@ -593,15 +593,18 @@ public class IMLConfigurationProducer implements IImportListener {
         builder.append("<project version=\"4\">\n");
         builder.append("  <component name=\"ProjectModuleManager\">\n");
         builder.append("    <modules>\n");
+        // Different products can describe the same module with different bundle or feature objects.
+        Set<String> moduleFiles = new LinkedHashSet<>();
         for (Path rootModule : rootModules) {
-            builder.append("      <module fileurl=\"file://$PROJECT_DIR$/")
-                .append(rootModule.getFileName()).append("\" filepath=\"$PROJECT_DIR$/")
-                .append(rootModule.getFileName()).append("\"/>\n");
+            moduleFiles.add(rootModule.getFileName().toString());
         }
         for (ModuleInfo module : modules) {
+            moduleFiles.add(module.getModuleName() + ".iml");
+        }
+        for (String moduleFile : moduleFiles) {
             builder.append("      <module fileurl=\"file://$PROJECT_DIR$/")
-                .append(module.getModuleName()).append(".iml\"").append(" filepath=\"$PROJECT_DIR$/")
-                .append(module.getModuleName()).append(".iml").append("\"/>\n");
+                .append(moduleFile).append("\" filepath=\"$PROJECT_DIR$/")
+                .append(moduleFile).append("\"/>\n");
         }
         processAdditionalIMLModules(builder);
         builder.append("    </modules>\n");
