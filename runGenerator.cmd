@@ -26,6 +26,9 @@ if "%WORKING_DIR%"=="" (
     goto :end
 )
 
+findstr /B /C:"JdbcGuardVM=" "%WORKING_DIR%osgi-app.properties" >nul
+if not errorlevel 1 set "MAVEN_PROJECTS=%MAVEN_PROJECTS%,:jdbc-guard"
+
 if exist "%GENERATOR_DIR%..\checkstyle-nullability-annotations\pom.xml" (
     set "MAVEN_PROJECTS=%MAVEN_PROJECTS%,../../checkstyle-nullability-annotations"
 )

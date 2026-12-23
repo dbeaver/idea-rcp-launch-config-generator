@@ -13,6 +13,9 @@ script_dir="$(realpath "$(dirname "$0")")"
 repositories_root_dir="$(realpath "$script_dir/..")"
 
 projects=":idea-rcp-launch-config-generator"
+if grep -q '^JdbcGuardVM=' "$target_repo/osgi-app.properties"; then
+    projects="$projects,:jdbc-guard"
+fi
 if [ -f "$repositories_root_dir/checkstyle-nullability-annotations/pom.xml" ]; then
   projects="$projects,../../checkstyle-nullability-annotations"
 fi

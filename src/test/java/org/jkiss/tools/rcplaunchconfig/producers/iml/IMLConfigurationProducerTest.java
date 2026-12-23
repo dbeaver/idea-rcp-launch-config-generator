@@ -49,6 +49,23 @@ class IMLConfigurationProducerTest {
     Path tempDir;
 
     @Test
+    void attachesAgentOnlyToSelectedProductDescriptor() throws IOException {
+        Properties settings = new Properties();
+        settings.setProperty("associateVMProperties", "shared.uid=Common;Server.product=Agent");
+        settings.setProperty("Common", "Dexample=true");
+        settings.setProperty("Agent", "javaagent=$PROJECT_DIR$/test folder/agent.jar");
+        initPaths(createModule("services", "example", false), settings);
+
+        var server = new StringBuilder();
+        IMLConfigurationProducer.appendVMParameters(server, "shared.uid", tempDir.resolve("Server.product"));
+        assertEquals("-Dexample=true &quot;-javaagent:$PROJECT_DIR$/test folder/agent.jar&quot; ", server.toString());
+
+        var test = new StringBuilder();
+        IMLConfigurationProducer.appendVMParameters(test, "shared.uid", tempDir.resolve("ServerTest.product"));
+        assertEquals("-Dexample=true ", test.toString());
+    }
+
+    @Test
     void resolvesMissingBundleClasspathJarFromMavenDependencies() throws Exception {
         Path jar = tempDir.resolve("spring-core-6.0.jar");
         Files.write(jar, new byte[]{1});
