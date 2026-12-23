@@ -18,6 +18,17 @@
 
   <profiles>
     <profile>
+      <id>jdbc-guard</id>
+      <activation>
+        <file>
+          <exists>../../dbeaver/tools/jdbc-guard/pom.xml</exists>
+        </file>
+      </activation>
+      <modules>
+        <module>../../dbeaver/tools/jdbc-guard</module>
+      </modules>
+    </profile>
+    <profile>
       <id>checkstyle-nullability-annotations</id>
       <activation>
         <file>

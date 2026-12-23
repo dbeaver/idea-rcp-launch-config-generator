@@ -301,12 +301,7 @@ public class IMLConfigurationProducer implements IImportListener {
                 config.append(programARG).append(" ");
             }
         }
-        Map<String, String> associatedVMParameters = PathsManager.INSTANCE.getAssociatedVMParameters(result.getProductUID());
-        if (associatedVMParameters != null) {
-            for (Map.Entry<String, String> parameterEntry : associatedVMParameters.entrySet()) {
-                config.append("-").append(parameterEntry.getKey()).append("=").append(parameterEntry.getValue()).append(" ");
-            }
-        }
+        appendVMParameters(config, result.getProductUID(), productPath);
         if (isMacOS()) {
             if (result.getArguments().getVmARGSMac() != null) {
                 for (String s : result.getArguments().getVmARGSMac()) {
@@ -342,6 +337,24 @@ public class IMLConfigurationProducer implements IImportListener {
         config.append("  </configuration>\n")
             .append("</component>");
         return config.toString();
+    }
+
+    static void appendVMParameters(@NotNull StringBuilder config, @Nullable String uid, @NotNull Path productPath) {
+        // Server and test product descriptors can share a UID.
+        Map<String, String> parameters = new LinkedHashMap<>();
+        for (String key : Arrays.asList(uid, productPath.getFileName().toString())) {
+            var associated = PathsManager.INSTANCE.getAssociatedVMParameters(key);
+            if (associated != null) {
+                parameters.putAll(associated);
+            }
+        }
+        parameters.forEach((key, value) -> {
+            if ("javaagent".equals(key)) {
+                config.append("&quot;-javaagent:").append(value).append("&quot; ");
+            } else {
+                config.append("-").append(key).append("=").append(value).append(" ");
+            }
+        });
     }
 
     private void buildProgramParameters(StringBuilder config, Path productPath, Result result) {
