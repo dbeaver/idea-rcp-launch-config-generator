@@ -27,6 +27,7 @@ import org.jkiss.tools.rcplaunchconfig.maven.model.MavenDependency;
 import org.jkiss.tools.rcplaunchconfig.maven.registry.MavenLocalArtifactRegistry;
 import org.jkiss.utils.Pair;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Document;
 
@@ -47,6 +48,30 @@ import static org.junit.jupiter.api.Assertions.*;
 class IMLConfigurationProducerTest {
     @TempDir
     Path tempDir;
+
+    @Test
+    void setsNativeAppearanceOnlyForMacLaunches() throws Exception {
+        initPaths(createModule("services", "com.dbeaver.test.launch", false));
+        Result product = new Result();
+        product.setProductInfo("Test", "test.uid", "test.product", "test.app", "1.0.0");
+        IMLConfigurationProducer producer = new IMLConfigurationProducer();
+        producer.generateIMLFiles(product, tempDir.resolve("repository/test.product"));
+        producer.generateImplConfiguration();
+
+        Document config = readXml(PathsManager.INSTANCE.getImlModulesPath().resolve(".idea/runConfigurations/RUN_Test.xml"));
+        String program = evaluate(config, "string(//option[@name='PROGRAM_PARAMETERS']/@value)");
+        String vm = evaluate(config, "string(//option[@name='VM_PARAMETERS']/@value)");
+        String option = "-NSRequiresAquaSystemAppearance";
+        assertFalse(vm.contains(option));
+        if (OS.MAC.isCurrentOs()) {
+            String[] parts = program.split(" -vmargs ", 2);
+            assertEquals(2, parts.length);
+            assertFalse(parts[0].contains(option));
+            assertTrue(parts[1].contains(option + " YES"));
+        } else {
+            assertFalse(program.contains(option));
+        }
+    }
 
     @Test
     void resolvesMissingBundleClasspathJarFromMavenDependencies() throws Exception {
