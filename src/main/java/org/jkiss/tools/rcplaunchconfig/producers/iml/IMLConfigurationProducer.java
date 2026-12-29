@@ -374,6 +374,10 @@ public class IMLConfigurationProducer implements IImportListener {
         }
         config.append("-vmargs ");
         config.append("-Xmx4096M ");
+        if (isMacOS()) {
+            // Match the packaged app's Info.plist. Cocoa reads argv; after -vmargs the option stays out of the product CLI.
+            config.append("-NSRequiresAquaSystemAppearance YES ");
+        }
         config.append("\"/>\n");
     }
 
