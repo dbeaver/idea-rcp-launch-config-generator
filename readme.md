@@ -81,8 +81,14 @@ optionalFeatureRepositories=\
 | testLibraries               | Libraries used for bundles unit tests(optional)                                                                           |
 | ideaConfigurationFilesPaths | Files of IDEA configuration to be copied(optional). A directory named `idea` is copied into the workspace's `.idea` folder. |
 | additionalModuleRoots       | Additional root IDEA modules can be generated if required(optional)                                                       |
+| mavenModules               | Semicolon-separated paths to individual Maven module directories, relative to `-projectsFolder`. |
+| mavenModuleRoots           | Recursively discover Maven modules under selected repositories or subdirectories, e.g. `services;tools/java`. |
 | optionalFeatureRepositories | Repositories containing information about optional features which are not included in product launch by default(optional) |
 | excludeOutputs              | Additional folders to exclude from root module indexing                                                                   |
+
+`mavenModuleRoots` adds to `mavenModules`. Discovery includes standalone POMs and nested modules,
+skips aggregators declaring `<modules>`, and never follows module references into sibling repositories.
+Missing roots, hidden directories, `target`, `node_modules`, and module source trees are skipped.
 
 ## Product specific properties
 For each product, can be specified additional properties, such as VM arguments, program arguments, environment variables by using 

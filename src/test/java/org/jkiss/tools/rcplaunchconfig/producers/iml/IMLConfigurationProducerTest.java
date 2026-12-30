@@ -24,6 +24,7 @@ import com.dbeaver.osgi.dependency.processing.util.Version;
 import com.dbeaver.osgi.dependency.processing.util.VersionRange;
 import org.jkiss.code.NotNull;
 import org.jkiss.tools.rcplaunchconfig.maven.model.MavenDependency;
+import org.jkiss.tools.rcplaunchconfig.maven.processors.MavenPomProcessor;
 import org.jkiss.tools.rcplaunchconfig.maven.registry.MavenLocalArtifactRegistry;
 import org.jkiss.utils.Pair;
 import org.junit.jupiter.api.Test;
@@ -102,6 +103,38 @@ class IMLConfigurationProducerTest {
         Files.writeString(parentPom, "<project/>");
         new IMLConfigurationProducer().generateImplConfiguration();
         assertEquals("0", evaluate(readIml(service), "count(//component/@LANGUAGE_LEVEL)"));
+    }
+
+    @Test
+    void discoversNestedAndStandaloneMavenModulesOnlyUnderSelectedRoots() throws Exception {
+        final Path service = createModule("server/services", "example.service", false, "example.model");
+        final Path model = createModule("server", "example.model", false);
+        final Path tool = createModule("tools", "example.tool", false);
+        final Path explicit = createModule("other", "example.explicit", false);
+        final Path outside = createModule("other", "example.unselected", false);
+        final Path generated = createModule("server/target", "example.generated", false);
+        final Path fixture = createModule("server/services/example.service/src/test/resources", "example.fixture", false);
+        Files.writeString(model.getParent().resolve("pom.xml"), """
+            <project><packaging>pom</packaging><modules>
+                <module>services/example.service</module><module>example.model</module>
+            </modules></project>
+            """);
+        Properties settings = new Properties();
+        settings.setProperty("mavenModuleRoots", "repository/server; repository/tools;repository/server/services;missing");
+        settings.setProperty("additionalModuleRoots", "repository/tools/example.tool");
+        initPaths(explicit, settings);
+
+        new IMLConfigurationProducer().generateImplConfiguration();
+
+        assertModuleListedOnce(explicit);
+        assertModuleListedOnce(service);
+        assertModuleListedOnce(model);
+        assertModuleListedOnce(tool);
+        assertModuleDependency(service, model);
+        assertEquals("1", evaluate(readIml(tool), "count(//sourceFolder)"));
+        for (Path excluded : List.of(model.getParent(), outside, generated, fixture)) {
+            assertFalse(Files.exists(imlPath(excluded)), excluded.toString());
+        }
     }
 
     @Test
@@ -404,6 +437,7 @@ class IMLConfigurationProducerTest {
         if (testLibraries.length > 0) {
             settings.setProperty("testLibraries", String.join(";", testLibraries));
         }
+        MavenPomProcessor.expandModuleRoots(settings, tempDir);
         PathsManager.INSTANCE.init(settings, tempDir, tempDir.resolve("workspace/eclipse"));
     }
 

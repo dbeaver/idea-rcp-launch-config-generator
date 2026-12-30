@@ -382,9 +382,11 @@ public class IMLConfigurationProducer implements IImportListener {
     }
 
     private Set<Path> generateRootModules() throws IOException {
+        Collection<Path> mavenModules = PathsManager.INSTANCE.getMavenModules();
         Set<Path> presentModules = PathsManager.INSTANCE.getModulesRoots()
             .stream()
             .filter(it -> it.toFile().exists())
+            .filter(path -> mavenModules == null || !mavenModules.contains(path))
             .collect(Collectors.toSet());
         Set<Path> rootModules = new LinkedHashSet<>();
         Path imlModuleRoot = PathsManager.INSTANCE.getImlModulesPath();
