@@ -82,6 +82,7 @@ public class EntryPoint {
             log.info("Dependency folder location: " + params.eclipsePath);
 
             Properties settings = ConfigFileManager.readSettingsFile(params.configFilePath);
+            MavenPomProcessor.expandModuleRoots(settings, params.projectsFolderPath);
 
             var pathsManager = PathsManager.INSTANCE;
             pathsManager.init(settings, params.projectsFolderPath, params.eclipsePath);

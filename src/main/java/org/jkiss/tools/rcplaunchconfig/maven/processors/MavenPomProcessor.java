@@ -16,6 +16,7 @@
  */
 package org.jkiss.tools.rcplaunchconfig.maven.processors;
 
+import com.dbeaver.osgi.dependency.processing.ConfigurationConstants;
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
@@ -50,8 +51,11 @@ import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
@@ -99,6 +103,53 @@ public class MavenPomProcessor {
     static long getPomOpenCount(@NotNull Path pomPath) {
         LongAdder count = pomOpens.get(pomPath.toAbsolutePath().normalize());
         return count == null ? 0 : count.sum();
+    }
+
+    /** Expand selected repository roots before the workspace resolves its explicit Maven module paths. */
+    public static void expandModuleRoots(@NotNull Properties settings, @NotNull Path projectsFolder) throws IOException {
+        String roots = settings.getProperty("mavenModuleRoots");
+        if (roots == null || roots.isBlank()) {
+            return;
+        }
+        Set<String> modules = new TreeSet<>();
+        for (String root : roots.split(";")) {
+            Path directory = projectsFolder.resolve(root.trim()).normalize();
+            if (root.isBlank() || !Files.isDirectory(directory)) {
+                continue;
+            }
+            Files.walkFileTree(directory, new SimpleFileVisitor<>() {
+                @Override
+                @NotNull
+                public FileVisitResult preVisitDirectory(@NotNull Path dir, @NotNull BasicFileAttributes attributes) throws IOException {
+                    String name = dir.getFileName().toString();
+                    if (!dir.equals(directory) && (name.startsWith(".") || name.equals("target") || name.equals("node_modules")
+                        || name.equals("src") && Files.isRegularFile(dir.getParent().resolve("pom.xml")))) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    Path pom = dir.resolve("pom.xml");
+                    if (Files.isRegularFile(pom) && !isAggregator(pom)) {
+                        modules.add(projectsFolder.relativize(dir).toString());
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        }
+        if (!modules.isEmpty()) {
+            String explicit = (String) settings.get(ConfigurationConstants.MAVEN_MODULES);
+            if (explicit != null) {
+                Arrays.stream(explicit.split(";")).map(String::trim).filter(path -> !path.isEmpty()).forEach(modules::add);
+            }
+            settings.put(ConfigurationConstants.MAVEN_MODULES, String.join(";", modules));
+        }
+    }
+
+    private static boolean isAggregator(@NotNull Path pom) throws IOException {
+        try {
+            Element project = parseDocument(pom).getDocumentElement();
+            return getDirectChild(project, "modules") != null;
+        } catch (ParserConfigurationException | SAXException e) {
+            throw new IOException("Error reading " + pom, e);
+        }
     }
 
     /**
